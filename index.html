@@ -137,6 +137,11 @@ select{background:var(--card);border:1px solid var(--line);color:var(--text);pad
 .t{font-weight:600;line-height:1.35;word-wrap:break-word}
 .meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:7px;font-size:12px;color:var(--dim)}
 .meta .no{font-weight:700;color:var(--muted)}
+.rnd{border:1px dashed #31464f;background:transparent;color:var(--dim);padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:600;display:inline-flex;gap:5px;align-items:center}
+.rnd svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.rnd[aria-pressed="true"]{border-style:solid;border-color:rgba(255,198,92,.55);background:rgba(255,198,92,.12);color:#ffc65c}
+.item.ready{border-color:rgba(255,198,92,.45)}
+.seg button em{font-style:normal;font-size:11px;opacity:.75}
 .copy{flex:none;border:0;background:transparent;padding:6px;border-radius:8px;opacity:.7}
 .copy:hover{opacity:1;background:rgba(255,255,255,.06)}
 .copy svg{width:17px;height:17px;stroke:var(--muted);fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
@@ -202,8 +207,8 @@ footer b{color:var(--muted)}
   </section>
 
   <div class="stats">
-    <div class="stat"><b id="sDone">0</b><span>Sudah dibuat</span></div>
-    <div class="stat"><b id="sLeft">500</b><span>Belum dibuat</span></div>
+    <div class="stat"><b id="sDone">0</b><span>Sudah diposting</span></div>
+    <div class="stat"><b id="sLeft">500</b><span>Belum diposting</span></div>
     <div class="stat"><b id="sStreak">0</b><span>Streak hari</span></div>
     <div class="stat"><b id="sEta">-</b><span>Estimasi selesai</span></div>
   </div>
@@ -222,6 +227,7 @@ footer b{color:var(--muted)}
       <div class="seg" role="group" aria-label="Filter status">
         <button data-st="all" aria-pressed="true">Semua</button>
         <button data-st="todo" aria-pressed="false">Belum</button>
+        <button data-st="ready" aria-pressed="false" id="stReady">Siap posting <em id="nReady">0</em></button>
         <button data-st="done" aria-pressed="false">Sudah</button>
       </div>
     </div>
@@ -290,6 +296,7 @@ const today = () => ymd(new Date());
 let state = load() || {done:{}, doneT:{}, start: today()};
 if(!state.done) state.done = {};
 if(!state.doneT) state.doneT = {};
+if(!state.rendered) state.rendered = {}; // Reels: hari -> tanggal selesai render
 if(!state.start) state.start = today();
 
 /* ---------- helpers ---------- */
@@ -299,6 +306,10 @@ const fmtDate = s => parse(s).toLocaleDateString("id-ID",{weekday:"short", day:"
 const schedDate = day => { const d = parse(state.start); d.setDate(d.getDate() + day - 1); return ymd(d); };
 const D = () => state[SETS[MODE].key];
 const isDone = day => !!D()[day];
+const isReels = () => MODE === "reels";
+const isRendered = day => isReels() && !!state.rendered[day];
+const isReady = day => isRendered(day) && !isDone(day);
+const readyCount = () => isReels() ? DATA.reduce((n,r)=> n + (isReady(r[0])?1:0), 0) : 0;
 
 let filter = {q:"", cat:"all", st:"all"};
 let limit = 40;
@@ -307,6 +318,7 @@ const PAGE = 40;
 /* ---------- icons ---------- */
 const I = {
   check:'<svg viewBox="0 0 24 24"><path d="M5 12.5 10 17.5 19 7"/></svg>',
+  film:'<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></svg>',
   copy:'<svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>'
 };
 
@@ -331,6 +343,8 @@ function renderStats(){
   $("#pctSub").textContent = done + "/" + TOTAL;
   $("#tabR").textContent = Object.keys(state.done).length + "/" + SETS.reels.data.length;
   $("#tabT").textContent = Object.keys(state.doneT).length + "/" + SETS.threads.data.length;
+  $("#nReady").textContent = readyCount();
+  $("#stReady").classList.toggle("hidden", !isReels());
   $("#ringFg").style.strokeDashoffset = 263.9 * (1 - done/TOTAL);
   // estimasi: 1 konten / hari mulai dari jadwal judul berikutnya,
   // atau dari hari ini kalau jadwalnya sudah terlewat
@@ -359,7 +373,8 @@ function renderHero(){
     <div class="eyebrow" style="margin:-4px 0 14px">${chipCat(cat)} ${chipFmt(f)}</div>
     ${r[4] ? `<div class="herocap">${esc(r[4])}</div>` : ""}
     <div class="hero-actions">
-      <button class="btn primary" data-act="done" data-day="${day}">${I.check} Tandai selesai</button>
+      <button class="btn primary" data-act="done" data-day="${day}">${I.check} ${isReels() ? "Tandai diposting" : "Tandai selesai"}</button>
+      ${isReels() ? `<button class="btn rnd" style="padding:10px 14px;border-radius:12px;font-size:14px" data-act="render" data-day="${day}" aria-pressed="${isRendered(day)}">${I.film} ${isRendered(day) ? "Sudah dirender" : "Tandai dirender"}</button>` : ""}
       <button class="btn" data-act="copy" data-day="${day}">${I.copy} Judul</button>
       ${r[4] ? `<button class="btn" data-act="copycap" data-day="${day}">${I.copy} Caption</button>` : ""}
     </div>`;
@@ -371,6 +386,7 @@ function matches(r){
   if(filter.cat !== "all" && cat !== filter.cat) return false;
   if(filter.st === "done" && !isDone(day)) return false;
   if(filter.st === "todo" && isDone(day)) return false;
+  if(filter.st === "ready" && !isReady(day)) return false;
   if(filter.q){
     const q = filter.q.toLowerCase();
     const hay = (title+" "+(cap||"")+" "+CATS[cat].name+" "+FMT[f]+" hari "+day+" "+day).toLowerCase();
@@ -386,13 +402,14 @@ function hl(text){
 }
 function itemHTML(r, nextDay){
   const [day,cat,title,f,cap] = r, done = isDone(day), sd = schedDate(day);
-  const cls = "item" + (done?" done":"") + (!done && sd===today() ? " today":"");
-  const when = done ? "Dibuat " + fmtDate(D()[day]) : (sd===today() ? "Jadwal: hari ini" : "Jadwal: " + fmtDate(sd));
+  const cls = "item" + (done?" done":"") + (!done && sd===today() ? " today":"") + (isReady(day) ? " ready":"");
+  const rnd = isReels() && !done ? `<button class="rnd" data-act="render" data-day="${day}" aria-pressed="${isRendered(day)}" aria-label="Tandai Hari ${day} sudah dirender">${I.film}${isRendered(day) ? "Dirender" : "Belum dirender"}</button>` : "";
+  const when = done ? (isReels() ? "Diposting " : "Dibuat ") + fmtDate(D()[day]) : (sd===today() ? "Jadwal: hari ini" : "Jadwal: " + fmtDate(sd));
   return `<article class="${cls}" data-day="${day}">
     <button class="check" data-act="toggle" data-day="${day}" aria-pressed="${done}" aria-label="Tandai ${SETS[MODE].label} ${day} sebagai sudah dibuat">${I.check}</button>
     <div class="body">
       <div class="t">${hl(title)}</div>
-      <div class="meta"><span class="no">#${day}</span>${chipCat(cat)}${chipFmt(f)}<span>${esc(when)}</span></div>
+      <div class="meta"><span class="no">#${day}</span>${chipCat(cat)}${chipFmt(f)}${rnd}<span>${esc(when)}</span></div>
       ${cap ? `<details class="cap"><summary>Caption pemancing komentar</summary><div class="captext">${hl(cap)}</div><button class="btn sm" data-act="copycap" data-day="${day}">${I.copy} Salin caption</button></details>` : ""}
     </div>
     <button class="copy" data-act="copy" data-day="${day}" aria-label="Salin judul">${I.copy}</button>
@@ -447,9 +464,13 @@ function toggle(day){
   const was = isDone(day);
   setDone(day, !was);
   if(!was){
-    toast(SETS[MODE].label + " " + day + " ditandai selesai", "Batalkan", () => setDone(day,false));
+    toast(SETS[MODE].label + " " + day + (isReels() ? " ditandai diposting" : " ditandai selesai"), "Batalkan", () => setDone(day,false));
     if(doneCount() === TOTAL) toast("Semua " + TOTAL + " judul selesai!");
   } else toast("Tanda dihapus dari " + SETS[MODE].label.toLowerCase() + " " + day);
+}
+function toggleRender(day){
+  if(state.rendered[day]){ delete state.rendered[day]; save(); renderAll(); toast("Tanda render dihapus dari Hari " + day); }
+  else { state.rendered[day] = today(); save(); renderAll(); toast("Hari " + day + " sudah dirender, siap diposting", "Batalkan", () => { delete state.rendered[day]; save(); renderAll(); }); }
 }
 async function copyTitle(day, idx=2){
   const r = DATA.find(x => x[0] === Number(day)); if(!r || !r[idx]) return;
@@ -463,7 +484,7 @@ async function copyTitle(day, idx=2){
 }
 function resetAll(){
   if(!confirm("Hapus semua tanda 'sudah dibuat' untuk daftar " + (MODE==="reels"?"Reels":"Threads") + "? Tindakan ini tidak bisa dibatalkan.")) return;
-  state[SETS[MODE].key] = {}; save(); renderAll(); toast("Progres " + (MODE==="reels"?"Reels":"Threads") + " direset");
+  state[SETS[MODE].key] = {}; if(isReels()) state.rendered = {}; save(); renderAll(); toast("Progres " + (MODE==="reels"?"Reels":"Threads") + " direset");
 }
 document.addEventListener("click", e => {
   const a = e.target.closest("[data-act]");
@@ -471,6 +492,7 @@ document.addEventListener("click", e => {
     const day = Number(a.dataset.day);
     if(a.dataset.act === "toggle") toggle(day);
     else if(a.dataset.act === "done") toggle(day);
+    else if(a.dataset.act === "render") toggleRender(day);
     else if(a.dataset.act === "copy") copyTitle(day);
     else if(a.dataset.act === "copycap") copyTitle(day, 4);
     return;
@@ -509,6 +531,7 @@ $("#file").addEventListener("change", async e => {
     const cleanMap = (obj, max) => { const c = {}; for(const [k,v] of Object.entries(obj||{})){ const n = Number(k); if(n>=1 && n<=max && /^\d{4}-\d{2}-\d{2}$/.test(v)) c[n] = v; } return c; };
     state.done = cleanMap(j.done, SETS.reels.data.length);
     state.doneT = cleanMap(j.doneT, SETS.threads.data.length);
+    state.rendered = cleanMap(j.rendered, SETS.reels.data.length);
     if(typeof j.start === "string" && /^\d{4}-\d{2}-\d{2}$/.test(j.start)) state.start = j.start;
     save(); renderAll(); $("#start").value = state.start; toast("Progres dipulihkan");
   }catch(err){ toast("File backup tidak valid"); }
@@ -516,8 +539,8 @@ $("#file").addEventListener("change", async e => {
 });
 $("#btnCsv").onclick = () => {
   const q = v => '"' + String(v).replace(/"/g,'""') + '"';
-  const lines = [SETS[MODE].label + ",Tanggal Jadwal,Kategori,Format,Judul,Caption,Status,Tanggal Dibuat"];
-  DATA.forEach(r => lines.push([r[0], schedDate(r[0]), q(CATS[r[1]].name), FMT[r[3]], q(r[2]), q(r[4]||""), isDone(r[0])?"Sudah":"Belum", D()[r[0]]||""].join(",")));
+  const lines = [SETS[MODE].label + ",Tanggal Jadwal,Kategori,Format,Judul,Caption," + (isReels() ? "Render," : "") + "Status,Tanggal Selesai"];
+  DATA.forEach(r => lines.push([r[0], schedDate(r[0]), q(CATS[r[1]].name), FMT[r[3]], q(r[2]), q(r[4]||""), ...(isReels() ? [isRendered(r[0]) || isDone(r[0]) ? "Sudah" : "Belum"] : []), isDone(r[0])?"Sudah":"Belum", D()[r[0]]||""].join(",")));
   download("albust-" + MODE + "-" + TOTAL + "-judul.csv", "﻿" + lines.join("\n"), "text/csv;charset=utf-8");
 };
 
