@@ -114,8 +114,19 @@ details.cap[open] summary::before{content:"▾ "}
 .seg button{flex:1;border:0;background:transparent;padding:7px 6px;border-radius:9px;font-size:13px;font-weight:600;color:var(--muted)}
 .seg button[aria-pressed="true"]{background:linear-gradient(135deg,var(--g1),var(--g2));color:#03150c}
 select{background:var(--card);border:1px solid var(--line);color:var(--text);padding:10px 12px;border-radius:12px;font:inherit;font-size:13px;outline:none}
-.cats{display:flex;gap:8px;overflow-x:auto;padding:10px 0 2px;scrollbar-width:none}
+.catwrap{position:relative}
+.cats{display:flex;gap:8px;overflow-x:auto;padding:10px 0 2px;scrollbar-width:none;cursor:grab;user-select:none;-webkit-user-select:none}
 .cats::-webkit-scrollbar{display:none}
+.cats.dragging{cursor:grabbing}
+.cats.dragging .cat{pointer-events:none}
+.catnav{position:absolute;top:10px;bottom:2px;width:46px;border:0;display:grid;align-items:center;z-index:2;padding:0;opacity:0;pointer-events:none;transition:opacity .15s}
+.catnav.show{opacity:1;pointer-events:auto}
+.catnav.l{left:0;justify-items:start;background:linear-gradient(90deg,var(--bg) 45%,rgba(7,11,15,0))}
+.catnav.r{right:0;justify-items:end;background:linear-gradient(270deg,var(--bg) 45%,rgba(7,11,15,0))}
+.catnav span{width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:var(--card2);display:grid;place-items:center}
+.catnav:hover span{border-color:var(--g2)}
+.catnav svg{width:15px;height:15px;stroke:var(--text);fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+@media (hover:none){.catnav{display:none}}
 .cat{flex:none;border:1px solid var(--line);background:var(--card);padding:7px 12px;border-radius:999px;font-size:12.5px;font-weight:600;color:var(--muted);display:inline-flex;gap:7px;align-items:center}
 .cat i{width:8px;height:8px;border-radius:50%}
 .cat em{font-style:normal;color:var(--dim);font-weight:500}
@@ -231,7 +242,11 @@ footer b{color:var(--muted)}
         <button data-st="done" aria-pressed="false">Sudah</button>
       </div>
     </div>
-    <div class="cats" id="cats" role="group" aria-label="Filter kategori"></div>
+    <div class="catwrap">
+      <button class="catnav l" id="catL" aria-label="Geser kategori ke kiri" tabindex="-1"><span><svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></span></button>
+      <div class="cats" id="cats" role="group" aria-label="Filter kategori"></div>
+      <button class="catnav r" id="catR" aria-label="Geser kategori ke kanan" tabindex="-1"><span><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></span></button>
+    </div>
   </div>
 
   <div class="count" id="count"></div>
@@ -508,6 +523,51 @@ document.addEventListener("click", e => {
 });
 $("#q").addEventListener("input", e => { filter.q = e.target.value.trim(); limit = PAGE; renderList(); });
 $("#more").addEventListener("click", () => { limit += PAGE; renderList(); });
+
+/* ---------- geser kategori dengan mouse ---------- */
+(function(){
+  const el = $("#cats"), L = $("#catL"), Rb = $("#catR");
+  const arrows = () => {
+    const max = el.scrollWidth - el.clientWidth;
+    L.classList.toggle("show", el.scrollLeft > 4);
+    Rb.classList.toggle("show", el.scrollLeft < max - 4);
+  };
+  el.addEventListener("scroll", arrows, {passive:true});
+  window.addEventListener("resize", arrows);
+  new MutationObserver(arrows).observe(el, {childList:true});
+  L.onclick = () => el.scrollBy({left: -el.clientWidth * .7, behavior:"smooth"});
+  Rb.onclick = () => el.scrollBy({left: el.clientWidth * .7, behavior:"smooth"});
+  // roda mouse vertikal -> geser horizontal
+  el.addEventListener("wheel", e => {
+    if(Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+    const max = el.scrollWidth - el.clientWidth;
+    if(max <= 0) return;
+    if((e.deltaY < 0 && el.scrollLeft <= 0) || (e.deltaY > 0 && el.scrollLeft >= max)) return;
+    e.preventDefault(); el.scrollLeft += e.deltaY;
+  }, {passive:false});
+  // klik-tahan lalu geser (mouse); sentuhan tetap pakai scroll bawaan
+  let down = false, sx = 0, sl = 0, moved = false;
+  el.addEventListener("pointerdown", e => {
+    if(e.pointerType !== "mouse" || e.button !== 0) return;
+    down = true; moved = false; sx = e.clientX; sl = el.scrollLeft;
+  });
+  window.addEventListener("pointermove", e => {
+    if(!down) return;
+    const dx = e.clientX - sx;
+    if(!moved && Math.abs(dx) > 5){ moved = true; el.classList.add("dragging"); }
+    if(moved) el.scrollLeft = sl - dx;
+  });
+  window.addEventListener("pointerup", () => {
+    if(!down) return; down = false;
+    if(moved){ el.classList.remove("dragging");
+      // cegah klik kategori setelah menggeser
+      const block = ev => { ev.stopPropagation(); ev.preventDefault(); };
+      el.addEventListener("click", block, true);
+      setTimeout(() => el.removeEventListener("click", block, true), 0);
+    }
+  });
+  arrows();
+})();
 
 /* ---------- settings ---------- */
 const dlg = $("#dlg");
