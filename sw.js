@@ -1,10 +1,12 @@
 // Service worker albust.id Content Planner
 // Naikkan VERSION setiap kali kamu mengubah index.html agar pengguna mendapat versi terbaru.
-const VERSION = "v1.3.0";
+const VERSION = "v1.4.0";
 const CACHE = "albust-planner-" + VERSION;
 const ASSETS = [
   "./",
   "index.html",
+  "data/reels.json",
+  "data/threads.json",
   "manifest.json",
   "icons/icon-192.png",
   "icons/icon-512.png",
@@ -30,6 +32,15 @@ self.addEventListener("fetch", e => {
   const req = e.request;
   if (req.method !== "GET" || new URL(req.url).origin !== location.origin) return;
 
+  // File data konten: network-first, jadi edit di data/*.json langsung terlihat
+  if (new URL(req.url).pathname.includes("/data/")) {
+    e.respondWith(
+      fetch(req)
+        .then(res => { if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); } return res; })
+        .catch(() => caches.match(req))
+    );
+    return;
+  }
   // Halaman: network-first (selalu coba versi terbaru), fallback ke cache saat offline
   if (req.mode === "navigate") {
     e.respondWith(
