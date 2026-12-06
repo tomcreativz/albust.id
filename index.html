@@ -171,6 +171,11 @@ dialog::backdrop{background:rgba(0,0,0,.65);backdrop-filter:blur(3px)}
 .field input[type=date]{width:100%;background:var(--card);border:1px solid var(--line);color:var(--text);padding:11px 12px;border-radius:12px;font:inherit;color-scheme:dark}
 .btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .btns .btn{justify-content:center}
+.field input[type=password],.field input[type=text]{width:100%;background:var(--card);border:1px solid var(--line);color:var(--text);padding:11px 12px;border-radius:12px;font:inherit}
+.sync{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
+.sync h3{margin:0 0 4px;font-size:14px}
+.sync .st{font-size:12.5px;color:var(--muted);margin:8px 0 10px;line-height:1.5}
+.sync .st.ok{color:#22e07a}.sync .st.err{color:#ff8a8a}
 .note{font-size:12px;color:var(--dim);margin-top:14px;line-height:1.55}
 .toast{position:fixed;left:50%;bottom:calc(22px + var(--safe-b));transform:translate(-50%,30px);opacity:0;background:#16222a;border:1px solid var(--line);padding:11px 14px;border-radius:14px;display:flex;gap:14px;align-items:center;z-index:60;transition:.25s;max-width:calc(100vw - 28px);box-shadow:0 14px 40px rgba(0,0,0,.5);font-size:14px}
 .toast.show{opacity:1;transform:translate(-50%,0)}
@@ -256,7 +261,7 @@ footer b{color:var(--muted)}
   <footer>
     <b>albust.id</b> • Konten bersifat edukasi, bukan saran investasi.<br>
     Untuk topik syariah, selalu rujuk fatwa resmi (DSN-MUI) dan ulama yang kompeten.<br>
-    Progres tersimpan di perangkat ini. Gunakan Pengaturan → Backup untuk memindahkannya.
+    Progres tersimpan di perangkat ini. Aktifkan Pengaturan → Sinkron antar perangkat agar progres sama di semua perangkat.
   </footer>
 </div>
 
@@ -275,6 +280,19 @@ footer b{color:var(--muted)}
       <button class="btn hidden" id="btnInstall">Pasang aplikasi</button>
     </div>
     <input type="file" id="file" accept="application/json,.json" hidden>
+    <div class="sync">
+      <h3>Sinkron antar perangkat</h3>
+      <div class="note" style="margin:0" id="syncHelp">Progres disimpan di GitHub Gist privat milikmu (gratis). Buat token di <b>github.com/settings/tokens</b> → <i>Generate new token (classic)</i> → centang hanya <b>gist</b>. Tempel token yang sama di setiap perangkat.</div>
+      <div id="syncOff">
+        <div class="field" style="margin-top:10px"><label for="ghToken">Token GitHub (izin gist)</label><input type="password" id="ghToken" placeholder="ghp_..." autocomplete="off" spellcheck="false"></div>
+        <div class="btns"><button class="btn primary" id="btnSyncOn">Hubungkan</button></div>
+      </div>
+      <div id="syncOn" class="hidden">
+        <div class="st" id="syncSt"></div>
+        <div class="btns"><button class="btn" id="btnSyncNow">Sinkronkan sekarang</button><button class="btn danger" id="btnSyncOff">Putuskan</button></div>
+      </div>
+      <div class="st err" id="syncErr" hidden></div>
+    </div>
     <div class="note" id="iosNote" hidden>iPhone/iPad: buka lewat Safari, tekan tombol Bagikan, lalu pilih <b>Tambah ke Layar Utama</b>.</div>
     <div class="btns" style="margin-top:18px">
       <button class="btn danger" id="btnReset">Reset progres</button>
@@ -300,10 +318,11 @@ function load(){
   try{ const r = localStorage.getItem(KEY); if(r) return JSON.parse(r); }catch(e){}
   return mem || null;
 }
-function save(){
+function persist(){
   mem = state;
   try{ localStorage.setItem(KEY, JSON.stringify(state)); }catch(e){}
 }
+function save(){ persist(); syncSoon(); }
 const pad = n => String(n).padStart(2,"0");
 const ymd = d => d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
 const parse = s => { const [y,m,d] = s.split("-").map(Number); return new Date(y, m-1, d, 12); };
@@ -313,6 +332,10 @@ if(!state.done) state.done = {};
 if(!state.doneT) state.doneT = {};
 if(!state.rendered) state.rendered = {}; // Reels: hari -> tanggal selesai render
 if(!state.start) state.start = today();
+if(!state.ts) state.ts = {};   // jejak waktu ubah per item, dipakai untuk menggabungkan antar perangkat
+// kind: d = Reels diposting, t = Threads selesai, r = Reels dirender
+const MAPS = {d:"done", t:"doneT", r:"rendered"};
+const mark = (kind, day) => { state.ts[kind + ":" + day] = Date.now(); };
 
 /* ---------- helpers ---------- */
 const $ = s => document.querySelector(s);
@@ -472,6 +495,7 @@ function toast(msg, actLabel, act){
   toastTimer = setTimeout(()=>t.classList.remove("show"), actLabel ? 4500 : 2200);
 }
 function setDone(day, v){
+  mark(isReels() ? "d" : "t", day);
   if(v) D()[day] = today(); else delete D()[day];
   save(); renderAll();
 }
@@ -483,9 +507,14 @@ function toggle(day){
     if(doneCount() === TOTAL) toast("Semua " + TOTAL + " judul selesai!");
   } else toast("Tanda dihapus dari " + SETS[MODE].label.toLowerCase() + " " + day);
 }
+function setRendered(day, v){
+  mark("r", day);
+  if(v) state.rendered[day] = today(); else delete state.rendered[day];
+  save(); renderAll();
+}
 function toggleRender(day){
-  if(state.rendered[day]){ delete state.rendered[day]; save(); renderAll(); toast("Tanda render dihapus dari Hari " + day); }
-  else { state.rendered[day] = today(); save(); renderAll(); toast("Hari " + day + " sudah dirender, siap diposting", "Batalkan", () => { delete state.rendered[day]; save(); renderAll(); }); }
+  if(state.rendered[day]){ setRendered(day, false); toast("Tanda render dihapus dari Hari " + day); }
+  else { setRendered(day, true); toast("Hari " + day + " sudah dirender, siap diposting", "Batalkan", () => setRendered(day, false)); }
 }
 async function copyTitle(day, idx=2){
   const r = DATA.find(x => x[0] === Number(day)); if(!r || !r[idx]) return;
@@ -499,6 +528,9 @@ async function copyTitle(day, idx=2){
 }
 function resetAll(){
   if(!confirm("Hapus semua tanda 'sudah dibuat' untuk daftar " + (MODE==="reels"?"Reels":"Threads") + "? Tindakan ini tidak bisa dibatalkan.")) return;
+  const k = isReels() ? "d" : "t";
+  Object.keys(D()).forEach(d => mark(k, d));
+  if(isReels()) Object.keys(state.rendered).forEach(d => mark("r", d));
   state[SETS[MODE].key] = {}; if(isReels()) state.rendered = {}; save(); renderAll(); toast("Progres " + (MODE==="reels"?"Reels":"Threads") + " direset");
 }
 document.addEventListener("click", e => {
@@ -573,7 +605,7 @@ $("#more").addEventListener("click", () => { limit += PAGE; renderList(); });
 const dlg = $("#dlg");
 $("#btnSettings").onclick = () => { $("#start").value = state.start; dlg.showModal(); };
 $("#btnClose").onclick = () => dlg.close();
-$("#start").addEventListener("change", e => { if(e.target.value){ state.start = e.target.value; save(); renderAll(); toast("Tanggal mulai diperbarui"); }});
+$("#start").addEventListener("change", e => { if(e.target.value){ state.start = e.target.value; state.startTs = Date.now(); save(); renderAll(); toast("Tanggal mulai diperbarui"); }});
 $("#btnReset").onclick = () => { dlg.close(); resetAll(); };
 function download(name, text, type){
   const url = URL.createObjectURL(new Blob([text], {type}));
@@ -589,10 +621,12 @@ $("#file").addEventListener("change", async e => {
     const j = JSON.parse(await f.text());
     if(!j || typeof j.done !== "object") throw new Error("format");
     const cleanMap = (obj, max) => { const c = {}; for(const [k,v] of Object.entries(obj||{})){ const n = Number(k); if(n>=1 && n<=max && /^\d{4}-\d{2}-\d{2}$/.test(v)) c[n] = v; } return c; };
+    for(const [k,m] of Object.entries(MAPS)) Object.keys(state[m]).forEach(d => mark(k, d));
     state.done = cleanMap(j.done, SETS.reels.data.length);
     state.doneT = cleanMap(j.doneT, SETS.threads.data.length);
     state.rendered = cleanMap(j.rendered, SETS.reels.data.length);
-    if(typeof j.start === "string" && /^\d{4}-\d{2}-\d{2}$/.test(j.start)) state.start = j.start;
+    for(const [k,m] of Object.entries(MAPS)) Object.keys(state[m]).forEach(d => mark(k, d));
+    if(typeof j.start === "string" && /^\d{4}-\d{2}-\d{2}$/.test(j.start)){ state.start = j.start; state.startTs = Date.now(); }
     save(); renderAll(); $("#start").value = state.start; toast("Progres dipulihkan");
   }catch(err){ toast("File backup tidak valid"); }
   e.target.value = "";
@@ -603,6 +637,105 @@ $("#btnCsv").onclick = () => {
   DATA.forEach(r => lines.push([r[0], schedDate(r[0]), q(CATS[r[1]].name), FMT[r[3]], q(r[2]), q(r[4]||""), ...(isReels() ? [isRendered(r[0]) || isDone(r[0]) ? "Sudah" : "Belum"] : []), isDone(r[0])?"Sudah":"Belum", D()[r[0]]||""].join(",")));
   download("albust-" + MODE + "-" + TOTAL + "-judul.csv", "﻿" + lines.join("\n"), "text/csv;charset=utf-8");
 };
+
+/* ---------- sinkron via GitHub Gist ---------- */
+const SYNC_KEY = "albust_sync_v1", GIST_FILE = "albust-progress.json";
+let sync = (() => { try{ return JSON.parse(localStorage.getItem(SYNC_KEY)) || {}; }catch(e){ return {}; } })();
+const saveSync = () => { try{ localStorage.setItem(SYNC_KEY, JSON.stringify(sync)); }catch(e){} };
+let syncing = false, syncAgain = false, syncTimer = null;
+
+function snapshot(){
+  return {app:"albust-planner", v:2, done:state.done, doneT:state.doneT, rendered:state.rendered, start:state.start, startTs:state.startTs||0, ts:state.ts};
+}
+// gabung dua versi progres: per item, yang diubah paling akhir yang menang
+function mergeState(a, b){
+  const out = {done:{}, doneT:{}, rendered:{}, ts:{}};
+  for(const [k,m] of Object.entries(MAPS)){
+    const A = a[m]||{}, B = b[m]||{}, ta = a.ts||{}, tb = b.ts||{};
+    const days = new Set([...Object.keys(A), ...Object.keys(B), ...Object.keys(ta).filter(x=>x[0]===k).map(x=>x.slice(2)), ...Object.keys(tb).filter(x=>x[0]===k).map(x=>x.slice(2))]);
+    days.forEach(d => {
+      const key = k+":"+d, xa = ta[key]||0, xb = tb[key]||0;
+      let src;
+      if(xa !== xb) src = xa > xb ? A : B;
+      else src = (A[d] ? A : (B[d] ? B : A));
+      if(src[d]) out[m][d] = src[d];
+      if(Math.max(xa,xb)) out.ts[key] = Math.max(xa,xb);
+    });
+  }
+  const useB = (b.startTs||0) > (a.startTs||0);
+  out.start = (useB ? b.start : a.start) || a.start || b.start;
+  out.startTs = Math.max(a.startTs||0, b.startTs||0);
+  return out;
+}
+const canon = o => JSON.stringify(o, (k,v) => v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(x => [x, v[x]])) : v);
+async function gh(path, opts={}){
+  const res = await fetch("https://api.github.com" + path, {...opts, headers:{Accept:"application/vnd.github+json", Authorization:"Bearer " + sync.token, "Content-Type":"application/json", ...(opts.headers||{})}});
+  if(res.status === 401) throw new Error("Token ditolak GitHub. Buat token baru dengan izin gist.");
+  if(res.status === 403 || res.status === 404) throw new Error("Akses ke Gist ditolak (" + res.status + "). Pastikan token punya izin gist.");
+  if(!res.ok) throw new Error("GitHub error " + res.status);
+  return res.json();
+}
+async function findOrCreateGist(){
+  for(let page=1; page<=5; page++){
+    const list = await gh("/gists?per_page=100&page=" + page);
+    const hit = list.find(g => g.files && g.files[GIST_FILE]);
+    if(hit) return hit.id;
+    if(list.length < 100) break;
+  }
+  const g = await gh("/gists", {method:"POST", body: JSON.stringify({description:"albust.id Content Planner - progres", public:false, files:{[GIST_FILE]:{content: JSON.stringify(snapshot())}}})});
+  return g.id;
+}
+function setSyncUI(msg, kind){
+  const on = !!sync.token;
+  $("#syncOff").classList.toggle("hidden", on); $("#syncOn").classList.toggle("hidden", !on);
+  const st = $("#syncSt"); st.textContent = msg || (sync.last ? "Terhubung. Terakhir sinkron: " + new Date(sync.last).toLocaleString("id-ID",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}) : "Terhubung."); st.className = "st " + (kind||"ok");
+}
+async function syncNow(manual){
+  if(!sync.token || !SETS.reels) return;
+  if(syncing){ syncAgain = true; return; }
+  syncing = true; $("#syncErr").hidden = true;
+  try{
+    if(!sync.gistId){ sync.gistId = await findOrCreateGist(); saveSync(); }
+    const g = await gh("/gists/" + sync.gistId);
+    const f = g.files && g.files[GIST_FILE];
+    let remote = {};
+    if(f){
+      const text = f.truncated ? await (await fetch(f.raw_url)).text() : f.content;
+      try{ remote = JSON.parse(text) || {}; }catch(e){ remote = {}; }
+    }
+    const merged = mergeState(snapshot(), remote);
+    const before = canon(snapshot());
+    Object.assign(state, merged); persist();
+    const after = canon(snapshot());
+    if(before !== after){ renderAll(); $("#start").value = state.start; }
+    if(canon(merged) !== canon(mergeState(remote, remote)) || !f){
+      await gh("/gists/" + sync.gistId, {method:"PATCH", body: JSON.stringify({files:{[GIST_FILE]:{content: JSON.stringify(snapshot())}}})});
+    }
+    sync.last = Date.now(); saveSync(); setSyncUI();
+    if(manual) toast(before !== after ? "Progres disinkronkan dan diperbarui" : "Progres sudah sama di semua perangkat");
+  }catch(err){
+    const m = err.message === "Failed to fetch" ? "Tidak ada koneksi. Akan dicoba lagi nanti." : err.message;
+    setSyncUI("Gagal sinkron", "err"); $("#syncErr").textContent = m; $("#syncErr").hidden = false;
+    if(manual) toast("Sinkron gagal");
+  }finally{
+    syncing = false;
+    if(syncAgain){ syncAgain = false; syncSoon(); }
+  }
+}
+function syncSoon(){ if(!sync.token) return; clearTimeout(syncTimer); syncTimer = setTimeout(() => syncNow(false), 2500); }
+$("#btnSyncOn").onclick = async () => {
+  const t = $("#ghToken").value.trim();
+  if(!t){ toast("Tempel token dulu"); return; }
+  sync = {token:t}; saveSync(); $("#ghToken").value = "";
+  setSyncUI("Menghubungkan…", "ok"); await syncNow(true);
+  if(sync.last) toast("Sinkron aktif");
+  else { sync = {}; saveSync(); setSyncUI(); }   // gagal: jangan simpan token yang salah
+};
+$("#btnSyncNow").onclick = () => syncNow(true);
+$("#btnSyncOff").onclick = () => { if(!confirm("Putuskan sinkron di perangkat ini? Progres di perangkat ini tetap ada, dan Gist di GitHub tidak dihapus.")) return; sync = {}; saveSync(); setSyncUI(); $("#syncErr").hidden = true; toast("Sinkron diputuskan"); };
+document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible") syncNow(false); });
+window.addEventListener("online", () => syncNow(false));
+setSyncUI();
 
 /* ---------- PWA ---------- */
 let deferred = null;
@@ -633,6 +766,7 @@ async function loadSet(name){
   }
   save();
   setMode("reels");
+  syncNow(false);
 })();
 </script>
 </body>

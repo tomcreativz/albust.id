@@ -37,6 +37,14 @@ Setelah mengubah `index.html`, naikkan `VERSION` di `sw.js` (misal `v1.4.0` → 
 
 Aplikasi harus dibuka lewat alamat web (GitHub Pages atau server lokal). Kalau `index.html` dibuka langsung dari folder (dobel-klik), data tidak bisa dimuat.
 
+## Sinkron antar perangkat
+Progres bisa disamakan di semua perangkat lewat GitHub Gist privat (gratis):
+1. Buka https://github.com/settings/tokens → **Generate new token (classic)** → centang hanya **gist** → Generate, lalu salin tokennya.
+2. Di aplikasi: **Pengaturan → Sinkron antar perangkat** → tempel token → **Hubungkan**.
+3. Ulangi langkah 2 di perangkat lain dengan token yang sama. Gist ditemukan otomatis.
+
+Sinkron berjalan sendiri saat aplikasi dibuka dan beberapa detik setelah setiap perubahan. Kalau dua perangkat mengubah item yang berbeda, keduanya digabung; kalau item yang sama, perubahan paling akhir yang dipakai. Token hanya disimpan di browser perangkat itu. Jangan bagikan token ke orang lain.
+
 ## Catatan
 - Progres tersimpan di perangkat (localStorage). Pakai **Pengaturan → Backup** untuk memindahkan antar perangkat. Backup lama tetap bisa dipulihkan.
 - Streak dan estimasi selesai dihitung terpisah untuk Reels dan Threads.

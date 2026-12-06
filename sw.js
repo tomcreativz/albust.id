@@ -1,6 +1,6 @@
 // Service worker albust.id Content Planner
 // Naikkan VERSION setiap kali kamu mengubah index.html agar pengguna mendapat versi terbaru.
-const VERSION = "v1.5.1";
+const VERSION = "v1.6.0";
 const CACHE = "albust-planner-" + VERSION;
 const ASSETS = [
   "./",
